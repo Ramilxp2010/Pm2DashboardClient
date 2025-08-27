@@ -1,6 +1,7 @@
 ﻿
 @page "/"
 @using MudBlazor
+@using Pm2DashboardClient.Contracts
 @using Pm2DashboardClient.Services
 
 @inject WebSocketService WebSocketService
@@ -47,15 +48,15 @@
                     </MudTable>
                 </MudItem>
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="SearchQuery" Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
-                    <MudCard Style="height: 400px; overflow-y: auto;">
+                    <MudCard>
                         <MudCardContent>
-                            @foreach (var log in AppState.GetLogs(app.Name).Where(l => string.IsNullOrEmpty(SearchQuery) || l.Data.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase)))
-                            {
-                                <MudText Color="@(log.LogType == "err" ? Color.Error : Color.Default)">
-                                    [@log.Timestamp] [@log.LogType] @log.Data
-                                </MudText>
-                            }
+                            <div @ref="_logContainer" style="height:400px; overflow-y:auto;">
+                                <Virtualize Items="@FilteredLogs(app.Name).ToList()" Context="log" TItem="LogMessage">
+                                    <MudText Color="@(log.LogType == "err" ? Color.Error : Color.Default)">
+                                        @log.Data
+                                    </MudText>
+                                </Virtualize>
+                            </div>
                         </MudCardContent>
                     </MudCard>
                     <MudText Typo="Typo.caption">Filter options (future): Out/Err</MudText>
@@ -66,12 +67,25 @@
     </MudTabs>
 
 @code {
+
     private string SearchQuery { get; set; } = "";
+
+    private ElementReference _logContainer;
+
+     private IEnumerable<LogMessage> FilteredLogs (string appName) =>
+    AppState.GetLogs(appName)
+         .Where(l => string.IsNullOrEmpty(SearchQuery)
+                  || l.Data.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase));
 
     protected override async Task OnInitializedAsync()
     {
         WebSocketService.OnAppListReceived += apps => { AppState.UpdateAppList(apps); StateHasChanged(); };
-        WebSocketService.OnLogReceived += log => { AppState.AddLog(log); StateHasChanged(); };
+        WebSocketService.OnLogReceived += log =>
+        {
+            AppState.AddLog(log);
+            _pendingScroll = true;
+            InvokeAsync(StateHasChanged);
+        };
         WebSocketService.OnStatusReceived += status => { AppState.UpdateStatus(status); StateHasChanged(); };
         WebSocketService.OnCommandResponseReceived += response =>
         {
@@ -93,4 +107,21 @@
     {
         AppState.OnChange -= StateHasChanged;
     }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private bool _autoScroll = true;      
+    private bool _pendingScroll = false; 
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pendingScroll && _autoScroll)
+        {
+            _pendingScroll = false;
+            await Task.Yield();
+            await JS.InvokeVoidAsync("scrollToBottom", _logContainer);
+        }
+    }
+
+    private Task ScrollNow() => JS.InvokeVoidAsync("scrollToBottom", _logContainer).AsTask();
 }
