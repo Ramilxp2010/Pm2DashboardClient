@@ -1,0 +1,96 @@
+﻿
+@page "/"
+@using MudBlazor
+@using Pm2DashboardClient.Services
+
+@inject WebSocketService WebSocketService
+@inject AppState AppState
+@inject ISnackbar Snackbar
+
+<MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-6" Color="Color.Primary" SliderSize="4" Dense="true">
+    @foreach (var app in AppState.Apps)
+    {
+        <MudTabPanel Text="@app.Name">
+            <MudGrid>
+                <MudItem xs="12">
+                    <MudTable Items="@(new[] { app })" Dense="true" Hover="true" Bordered="true" Striped="true">
+                        <HeaderContent>
+                            <MudTh>Name</MudTh>
+                            <MudTh>Status</MudTh>
+                            <MudTh>PID</MudTh>
+                            <MudTh>Uptime</MudTh>
+                            <MudTh>CPU</MudTh>
+                            <MudTh>Memory</MudTh>
+                            <MudTh>Version</MudTh>
+                            <MudTh>Restarts</MudTh>
+                            <MudTh>Unstable Restarts</MudTh>
+                            <MudTh>Actions</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.Name</MudTd>
+                            <MudTd>
+                                <MudChip T="string" Color="@(context.Status == "online" ? Color.Success : Color.Error)">@context.Status</MudChip>
+                            </MudTd>
+                            <MudTd>@context.Pid</MudTd>
+                            <MudTd>@context.Uptime s</MudTd>
+                            <MudTd>@context.Cpu %</MudTd>
+                            <MudTd>@* @context.Memory *@ MB</MudTd>
+                            <MudTd>@context.Version</MudTd>
+                            <MudTd>@context.Restarts</MudTd>
+                            <MudTd>@context.UnstableRestarts</MudTd>
+                            <MudTd>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="@(() => SendCommand("start", context.Name))">Start</MudButton>
+                                <MudButton Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Small" OnClick="@(() => SendCommand("stop", context.Name))">Stop</MudButton>
+                                <MudButton Variant="Variant.Filled" Color="Color.Info" Size="Size.Small" OnClick="@(() => SendCommand("restart", context.Name))">Restart</MudButton>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="SearchQuery" Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
+                    <MudCard Style="height: 400px; overflow-y: auto;">
+                        <MudCardContent>
+                            @foreach (var log in AppState.GetLogs(app.Name).Where(l => string.IsNullOrEmpty(SearchQuery) || l.Data.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                <MudText Color="@(log.LogType == "err" ? Color.Error : Color.Default)">
+                                    [@log.Timestamp] [@log.LogType] @log.Data
+                                </MudText>
+                            }
+                        </MudCardContent>
+                    </MudCard>
+                    <MudText Typo="Typo.caption">Filter options (future): Out/Err</MudText>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+    }
+    </MudTabs>
+
+@code {
+    private string SearchQuery { get; set; } = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        WebSocketService.OnAppListReceived += apps => { AppState.UpdateAppList(apps); StateHasChanged(); };
+        WebSocketService.OnLogReceived += log => { AppState.AddLog(log); StateHasChanged(); };
+        WebSocketService.OnStatusReceived += status => { AppState.UpdateStatus(status); StateHasChanged(); };
+        WebSocketService.OnCommandResponseReceived += response =>
+        {
+            Snackbar.Add($"{response.Action} {response.AppName}: {response.Message}", response.Success ? Severity.Success : Severity.Error);
+            StateHasChanged();
+        };
+        WebSocketService.OnError += error => Snackbar.Add(error, Severity.Error);
+        AppState.OnChange += StateHasChanged;
+
+        await WebSocketService.ConnectAsync("ws://localhost:3000");
+    }
+
+    private async Task SendCommand(string action, string appName)
+    {
+        await WebSocketService.SendAsync(new { type = "command", action, appName });
+    }
+
+    public void Dispose()
+    {
+        AppState.OnChange -= StateHasChanged;
+    }
+}
