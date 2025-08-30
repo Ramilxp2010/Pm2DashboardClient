@@ -6,11 +6,29 @@ namespace Pm2DashboardClient.Services
     {
         private readonly Dictionary<string, AppInfo> _apps = new();
         private readonly Dictionary<string, List<LogMessage>> _logs = new();
+        private const int MaxLogsPerApp = 500;
 
         public event Action? OnChange;
-
         public IReadOnlyList<AppInfo> Apps => _apps.Values.ToList();
-        public IReadOnlyList<LogMessage> GetLogs(string appName) => _logs.GetValueOrDefault(appName, new List<LogMessage>());
+
+        public void AddLog(LogMessage log)
+        {
+            if (!_logs.TryGetValue(log.AppName, out var appLogs))
+            {
+                appLogs = new List<LogMessage>();
+                _logs[log.AppName] = appLogs;
+            }
+
+            appLogs.Add(log);
+
+            if (appLogs.Count > MaxLogsPerApp)
+                appLogs.RemoveAt(0);
+        }
+
+        public IEnumerable<LogMessage> GetLogs(string appName) =>
+            _logs.TryGetValue(appName, out var logs)
+                ? logs
+                : Enumerable.Empty<LogMessage>();
 
         public void UpdateAppList(List<AppInfo> apps)
         {
@@ -27,14 +45,6 @@ namespace Pm2DashboardClient.Services
                 _apps[status.AppName].Status = status.NewStatus;
                 NotifyStateChanged();
             }
-        }
-
-        public void AddLog(LogMessage log)
-        {
-            if (!_logs.ContainsKey(log.AppName))
-                _logs[log.AppName] = new List<LogMessage>();
-            _logs[log.AppName].Add(log);
-            NotifyStateChanged();
         }
 
         public void ClearLogs(string appName)

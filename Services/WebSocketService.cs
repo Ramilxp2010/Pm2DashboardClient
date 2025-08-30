@@ -27,13 +27,17 @@ namespace Pm2DashboardClient.Services
 
         private async Task ReceiveMessages()
         {
-            var buffer = new byte[1024 * 4];
+            string message = string.Empty;
+            var buffer = new byte[ushort.MaxValue];
             while (_ws.State == WebSocketState.Open && !_cts.Token.IsCancellationRequested)
             {
                 var result = await _ws.ReceiveAsync(new ArraySegment<byte>(buffer), _cts.Token);
                 if (result.MessageType == WebSocketMessageType.Text)
                 {
-                    var message = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                    message += Encoding.UTF8.GetString(buffer, 0, result.Count);
+                    if (!result.EndOfMessage)
+                        continue;
+
                     try
                     {
                         var json = JsonDocument.Parse(message);
@@ -64,6 +68,10 @@ namespace Pm2DashboardClient.Services
                     catch (Exception ex)
                     {
                         OnError?.Invoke($"Error parsing message: {ex.Message}");
+                    }
+                    finally
+                    {
+                        message = string.Empty;
                     }
                 }
             }
