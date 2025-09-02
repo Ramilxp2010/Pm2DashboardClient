@@ -20,36 +20,35 @@ window.logViewer = {
 
         container.appendChild(div);
 
-        // удаляем старые строки, если превысили лимит
-        while (container.childNodes.length > this.maxLines) {
-            container.removeChild(container.firstChild);
+        // удаляем лишние строки пачкой
+        let excess = container.childNodes.length - this.maxLines;
+        if (excess > 0) {
+            for (let i = 0; i < excess; i++) {
+                container.removeChild(container.firstChild);
+            }
         }
     },
 
     resetLogs: function (appName, logs, searchQuery) {
         let container = document.getElementById("log-container-" + appName);
         if (!container) return;
-        container.innerHTML = "";
-        let regex = new RegExp("(" + searchQuery + ")", "gi");
-        let start = Math.max(0, logs.length - this.maxLines); // берём последние N
+
+        let regex = searchQuery ? new RegExp("(" + searchQuery + ")", "gi") : null;
+        let start = Math.max(0, logs.length - this.maxLines);
+
+        let html = "";
         for (let i = start; i < logs.length; i++) {
-            let l = logs[i];
-            let div = document.createElement("div");
-            div.textContent = `${l.data}`;
+            let text = logs[i].data;
 
-            let text = div.textContent;
-            if (searchQuery && regex.test(text)) {
-                div.innerHTML = text.replace(regex, "<span style='background:yellow'>$1</span>");
-            } else {
-                div.innerHTML = text;
+            if (regex) {
+                text = text.replace(regex, "<span style='background:yellow'>$1</span>");
             }
 
-            if (this.isErrorLog(l.data)) {
-                div.style.color = "red";
-            }
-
-            container.appendChild(div);
+            let color = this.isErrorLog(logs[i].data) ? " style='color:red'" : "";
+            html += `<div${color}>${text}</div>`;
         }
+
+        container.innerHTML = html;
     },
 
     isErrorLog: function (line) {
@@ -57,8 +56,17 @@ window.logViewer = {
         return /^\[\d{2}:\d{2}:\d{2}\.\d{3}\s+ERR\]/.test(line);
     },
 
+    _scrollTimers: {},
+
     scrollToBottom: function (appName) {
-        let container = document.getElementById("log-container-" + appName);
-        if (container) container.scrollTop = container.scrollHeight;
-    }
+        if (this._scrollTimers[appName]) return;
+
+        this._scrollTimers[appName] = setTimeout(() => {
+            let container = document.getElementById("log-container-" + appName);
+            if (container) {
+                container.scrollTop = container.scrollHeight;
+            }
+            this._scrollTimers[appName] = null;
+        }, 1000); // максимум 1 раз в 100мс
+    },
 };

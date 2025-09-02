@@ -48,15 +48,19 @@
                     </MudTable>
                 </MudItem>
 
-                <MudCheckBox T="bool" @bind-Value="_autoScroll"
-                Label="Auto-scroll logs"
-                Color="Color.Primary" />
+                <MudItem xs="3">
+                    <MudCheckBox T="bool" @bind-Value="_autoScroll" Label="Auto-scroll logs" Color="Color.Primary" />
+                </MudItem>
+                
+                <MudItem xs="9">
+                    <MudTextField @bind-Value="SearchQuery" DebounceInterval="500" OnDebounceIntervalElapsed="HandleSearch"
+                    Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
+                </MudItem>
 
-                <MudTextField @bind-Value="SearchQuery" Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
                 <MudItem xs="12">
                     <MudCard>
                         <MudCardContent>
-                            <div id="log-container-@app.Name" style="font-family: monospace; height:700px; white-space: pre-wrap; overflow-y:auto;">
+                            <div id="log-container-@app.Name" style="font-family: monospace; height:calc(100vh - 350px); word-break: break-word; white-space: pre-wrap; overflow-y:auto;">
                             </div>
                         </MudCardContent>
                     </MudCard>
@@ -90,9 +94,6 @@
         WebSocketService.OnLogReceived += async log =>
         {
             AppState.AddLog(log);
-
-            if (string.IsNullOrWhiteSpace(SearchQuery))
-                 return;
 
             await JS.InvokeVoidAsync("logViewer.appendLog", log.AppName, log.Data);
 
@@ -128,9 +129,6 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (SearchQuery.Length < 5 && SearchQuery.Length > 1)
-            return;
-
         var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
         if (!firstRender)
         {
@@ -140,6 +138,21 @@
                 await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, SearchQuery);
             }
         }
+
+        if (_autoScroll)
+        {
+            await JS.InvokeVoidAsync("logViewer.scrollToBottom", currentApp.Name);
+        }
+    }
+
+    private async void HandleSearch(string query)
+    {
+        var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
+        if (currentApp is null)
+            return;
+
+        var logs = FilteredLogs(currentApp.Name).ToList();
+        await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, query);
 
         if (_autoScroll)
         {
