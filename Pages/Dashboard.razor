@@ -1,5 +1,5 @@
 ﻿
-@page "/"
+@page "/Dashboard"
 @using MudBlazor
 @using Pm2DashboardClient.Contracts
 @using Pm2DashboardClient.Services
@@ -52,6 +52,7 @@
                 Label="Auto-scroll logs"
                 Color="Color.Primary" />
 
+                <MudTextField @bind-Value="SearchQuery" Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
                 <MudItem xs="12">
                     <MudCard>
                         <MudCardContent>
@@ -70,15 +71,17 @@
 
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
-    private ElementReference _logContainer;
     private string SearchQuery { get; set; } = "";
     private bool _autoScroll { get; set; }
+    private int _activeTabIndex;
 
     private IEnumerable<LogMessage> FilteredLogs (string appName)
     {
-        return AppState.GetLogs(appName)
-        .Where(l => string.IsNullOrEmpty(SearchQuery)
-                || l.Data.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase));
+        var logs = AppState.GetLogs(appName);
+        if (string.IsNullOrEmpty(SearchQuery))
+            return logs;
+
+        return logs.Where(l => l.Data.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase));
     }
 
     protected override async Task OnInitializedAsync()
@@ -87,20 +90,26 @@
         WebSocketService.OnLogReceived += async log =>
         {
             AppState.AddLog(log);
-            var formatted = $"{log.Data}";
-            await JS.InvokeVoidAsync("logViewer.appendLog", log.AppName, formatted, log.LogType == "err");
+
+            if (string.IsNullOrWhiteSpace(SearchQuery))
+                 return;
+
+            await JS.InvokeVoidAsync("logViewer.appendLog", log.AppName, log.Data);
 
             if (_autoScroll)
             {
                 await JS.InvokeVoidAsync("logViewer.scrollToBottom", log.AppName);
             }
         };
+
         WebSocketService.OnStatusReceived += status => { AppState.UpdateStatus(status); StateHasChanged(); };
+
         WebSocketService.OnCommandResponseReceived += response =>
         {
             Snackbar.Add($"{response.Action} {response.AppName}: {response.Message}", response.Success ? Severity.Success : Severity.Error);
             StateHasChanged();
         };
+
         WebSocketService.OnError += error => Snackbar.Add(error, Severity.Error);
         AppState.OnChange += StateHasChanged;
 
@@ -117,16 +126,18 @@
         AppState.OnChange -= StateHasChanged;
     }
 
-    private int _activeTabIndex;
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (SearchQuery.Length < 5 && SearchQuery.Length > 1)
+            return;
+
         var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
         if (!firstRender)
         {
             if (currentApp != null)
             {
-                var logs = AppState.GetLogs(currentApp.Name).ToList();
-                await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs);
+                var logs = FilteredLogs(currentApp.Name).ToList();
+                await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, SearchQuery);
             }
         }
 
@@ -135,7 +146,4 @@
             await JS.InvokeVoidAsync("logViewer.scrollToBottom", currentApp.Name);
         }
     }
-
-    private Task ScrollNow() => JS.InvokeVoidAsync("scrollToBottom", _logContainer).AsTask();
-
 }
