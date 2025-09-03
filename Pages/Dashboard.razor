@@ -51,7 +51,7 @@
                 <MudItem xs="3">
                     <MudCheckBox T="bool" @bind-Value="_autoScroll" Label="Auto-scroll logs" Color="Color.Primary" />
                 </MudItem>
-                
+
                 <MudItem xs="9">
                     <MudTextField @bind-Value="SearchQuery" DebounceInterval="500" OnDebounceIntervalElapsed="HandleSearch"
                     Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
@@ -78,6 +78,7 @@
     private string SearchQuery { get; set; } = "";
     private bool _autoScroll { get; set; }
     private int _activeTabIndex;
+    private int _lastTabIndex;
 
     private IEnumerable<LogMessage> FilteredLogs (string appName)
     {
@@ -130,12 +131,16 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
-        if (!firstRender)
+        if (_lastTabIndex != _activeTabIndex)
         {
-            if (currentApp != null)
+            _lastTabIndex = _activeTabIndex;
+            if (!firstRender)
             {
-                var logs = FilteredLogs(currentApp.Name).ToList();
-                await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, SearchQuery);
+                if (currentApp != null)
+                {
+                    var logs = FilteredLogs(currentApp.Name).ToList();
+                    await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, SearchQuery);
+                }
             }
         }
 
@@ -145,18 +150,31 @@
         }
     }
 
-    private async void HandleSearch(string query)
+    private CancellationTokenSource? _searchToken;
+
+    private async Task HandleSearch(string query)
     {
-        var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
-        if (currentApp is null)
-            return;
+        _searchToken?.Cancel();
+        _searchToken = new CancellationTokenSource();
 
-        var logs = FilteredLogs(currentApp.Name).ToList();
-        await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, query);
-
-        if (_autoScroll)
+        try
         {
-            await JS.InvokeVoidAsync("logViewer.scrollToBottom", currentApp.Name);
+            await Task.Run( async () => 
+            {
+                var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
+                if (currentApp is null)
+                    return;
+
+                var logs = FilteredLogs(currentApp.Name).ToList();
+                await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, query);
+
+                if (_autoScroll)
+                {
+                    await JS.InvokeVoidAsync("logViewer.scrollToBottom", currentApp.Name);
+                }
+            }, _searchToken.Token);
+
         }
+        catch (TaskCanceledException) { }
     }
 }

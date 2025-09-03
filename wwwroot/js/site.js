@@ -59,14 +59,18 @@ window.logViewer = {
     _scrollTimers: {},
 
     scrollToBottom: function (appName) {
+        if (!this._scrollTimers) this._scrollTimers = {};
         if (this._scrollTimers[appName]) return;
 
         this._scrollTimers[appName] = setTimeout(() => {
             let container = document.getElementById("log-container-" + appName);
             if (container) {
-                container.scrollTop = container.scrollHeight;
+                container.scrollTo({
+                    top: container.scrollHeight,
+                    behavior: "smooth"  // плавный скролл
+                });
             }
             this._scrollTimers[appName] = null;
-        }, 1000); // максимум 1 раз в 100мс
-    },
+        }, 100); // максимум 10 раз в секунду
+    }
 };
