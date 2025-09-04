@@ -94,7 +94,7 @@
         WebSocketService.OnAppListReceived += apps => { AppState.UpdateAppList(apps); StateHasChanged(); };
         WebSocketService.OnLogReceived += async log =>
         {
-            AppState.AddLog(log);
+            //AppState.AddLog(log);
 
             await JS.InvokeVoidAsync("logViewer.appendLog", log.AppName, log.Data);
 
@@ -138,8 +138,8 @@
             {
                 if (currentApp != null)
                 {
-                    var logs = FilteredLogs(currentApp.Name).ToList();
-                    await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, SearchQuery);
+                    //var logs = FilteredLogs(currentApp.Name).ToList();
+                    await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, SearchQuery);
                 }
             }
         }
@@ -165,8 +165,8 @@
                 if (currentApp is null)
                     return;
 
-                var logs = FilteredLogs(currentApp.Name).ToList();
-                await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, logs, query);
+                //var logs = FilteredLogs(currentApp.Name).ToList();
+                await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, query);
 
                 if (_autoScroll)
                 {
