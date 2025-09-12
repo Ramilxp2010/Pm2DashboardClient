@@ -1,16 +1,17 @@
 ﻿
-@page "/"
+@page "/Dashboard"
 @using MudBlazor
+@using Pm2DashboardClient.Contracts
 @using Pm2DashboardClient.Services
 
 @inject WebSocketService WebSocketService
 @inject AppState AppState
 @inject ISnackbar Snackbar
 
-<MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-6" Color="Color.Primary" SliderSize="4" Dense="true">
+<MudTabs @bind-ActivePanelIndex="_activeTabIndex" Elevation="2" Rounded="true" ApplyEffectsToContainer="true" PanelClass="pa-6" Color="Color.Primary" SliderSize="4" Dense="true">
     @foreach (var app in AppState.Apps)
     {
-        <MudTabPanel Text="@app.Name">
+        <MudTabPanel Text="@app.Name" BadgeDot="true" BadgeColor="@(app.Status == "online" ? Color.Success : Color.Error)">
             <MudGrid>
                 <MudItem xs="12">
                     <MudTable Items="@(new[] { app })" Dense="true" Hover="true" Bordered="true" Striped="true">
@@ -46,16 +47,21 @@
                         </RowTemplate>
                     </MudTable>
                 </MudItem>
+
+                <MudItem xs="3">
+                    <MudCheckBox T="bool" @bind-Value="_autoScroll" Label="Auto-scroll logs" Color="Color.Primary" />
+                </MudItem>
+
+                <MudItem xs="9">
+                    <MudTextField @bind-Value="SearchQuery" DebounceInterval="500" OnDebounceIntervalElapsed="HandleSearch"
+                    Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
+                </MudItem>
+
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="SearchQuery" Placeholder="Search logs..." Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.Search" Immediate="true" />
-                    <MudCard Style="height: 400px; overflow-y: auto;">
+                    <MudCard>
                         <MudCardContent>
-                            @foreach (var log in AppState.GetLogs(app.Name).Where(l => string.IsNullOrEmpty(SearchQuery) || l.Data.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase)))
-                            {
-                                <MudText Color="@(log.LogType == "err" ? Color.Error : Color.Default)">
-                                    [@log.Timestamp] [@log.LogType] @log.Data
-                                </MudText>
-                            }
+                            <div id="log-container-@app.Name" style="font-family: monospace; height:calc(100vh - 350px); word-break: break-word; white-space: pre-wrap; overflow-y:auto;">
+                            </div>
                         </MudCardContent>
                     </MudCard>
                     <MudText Typo="Typo.caption">Filter options (future): Out/Err</MudText>
@@ -63,21 +69,39 @@
             </MudGrid>
         </MudTabPanel>
     }
-    </MudTabs>
+</MudTabs>
 
 @code {
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
     private string SearchQuery { get; set; } = "";
+    private bool _autoScroll { get; set; }
+    private int _activeTabIndex;
+    private int _lastTabIndex;
 
     protected override async Task OnInitializedAsync()
     {
         WebSocketService.OnAppListReceived += apps => { AppState.UpdateAppList(apps); StateHasChanged(); };
-        WebSocketService.OnLogReceived += log => { AppState.AddLog(log); StateHasChanged(); };
+        WebSocketService.OnLogReceived += async log =>
+        {
+            AppState.AddLog(log);
+            await JS.InvokeVoidAsync("logViewer.appendLog", log.AppName, log.Data);
+
+            if (_autoScroll)
+            {
+                await JS.InvokeVoidAsync("logViewer.scrollToBottom", log.AppName);
+            }
+        };
+
         WebSocketService.OnStatusReceived += status => { AppState.UpdateStatus(status); StateHasChanged(); };
+
         WebSocketService.OnCommandResponseReceived += response =>
         {
             Snackbar.Add($"{response.Action} {response.AppName}: {response.Message}", response.Success ? Severity.Success : Severity.Error);
             StateHasChanged();
         };
+
         WebSocketService.OnError += error => Snackbar.Add(error, Severity.Error);
         AppState.OnChange += StateHasChanged;
 
@@ -92,5 +116,53 @@
     public void Dispose()
     {
         AppState.OnChange -= StateHasChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
+        if (_lastTabIndex != _activeTabIndex)
+        {
+            _lastTabIndex = _activeTabIndex;
+            if (!firstRender)
+            {
+                if (currentApp != null)
+                {
+                    await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, SearchQuery);
+                }
+            }
+        }
+
+        if (_autoScroll)
+        {
+            await JS.InvokeVoidAsync("logViewer.scrollToBottom", currentApp.Name);
+        }
+    }
+
+    private CancellationTokenSource? _searchToken;
+
+    private async Task HandleSearch(string query)
+    {
+        _searchToken?.Cancel();
+        _searchToken = new CancellationTokenSource();
+
+        try
+        {
+            await Task.Run(async () => 
+            {
+                var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
+                if (currentApp is null)
+                    return;
+
+                await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, query);
+
+                if (_autoScroll)
+                {
+                    await JS.InvokeVoidAsync("logViewer.scrollToBottom", currentApp.Name);
+                }
+            }, _searchToken.Token);
+
+        }
+        catch (TaskCanceledException) { }
     }
 }

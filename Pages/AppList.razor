@@ -1,0 +1,90 @@
+﻿
+@page "/"
+@using MudBlazor
+@using Pm2DashboardClient.Contracts
+@using Pm2DashboardClient.Services
+
+@inject WebSocketService WebSocketService
+@inject AppState AppState
+@inject ISnackbar Snackbar
+
+
+<MudTable Items="@(AppState.Apps)" MultiSelection="true" @bind-SelectedItems="selectedItems" Hover="true" Breakpoint="Breakpoint.Sm" Striped="true" Bordered="true"
+          CustomHeader="true" CustomFooter="true" HeaderClass="table-head-bordered" FooterClass="table-foot-bordered">
+@* <MudTable Items="@(AppState.Apps)" MultiSelection="true" @bind-SelectedItems="selectedItems" Dense="true" Hover="true" Bordered="true" Striped="true"> *@
+    <HeaderContent>
+        <MudTHeadRow Checkable="true">
+            <MudTh>Name</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>PID</MudTh>
+            <MudTh>Uptime</MudTh>
+            <MudTh>CPU</MudTh>
+            <MudTh>Memory</MudTh>
+            <MudTh>Version</MudTh>
+            <MudTh>Restarts</MudTh>
+            <MudTh>Unstable Restarts</MudTh>
+            <MudTh>Actions</MudTh>
+        </MudTHeadRow>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd>@context.Name</MudTd>
+        <MudTd>
+            <MudChip T="string" Color="@(context.Status == "online" ? Color.Success : Color.Error)">@context.Status</MudChip>
+        </MudTd>
+        <MudTd>@context.Pid</MudTd>
+        <MudTd>@context.Uptime s</MudTd>
+        <MudTd>@context.Cpu %</MudTd>
+        <MudTd>@* @context.Memory *@ MB</MudTd>
+        <MudTd>@context.Version</MudTd>
+        <MudTd>@context.Restarts</MudTd>
+        <MudTd>@context.UnstableRestarts</MudTd>
+        <MudTd>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="@(() => SendCommand("start", context.Name))">Start</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Small" OnClick="@(() => SendCommand("stop", context.Name))">Stop</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Info" Size="Size.Small" OnClick="@(() => SendCommand("restart", context.Name))">Restart</MudButton>
+        </MudTd>
+    </RowTemplate>
+    <FooterContent>
+        <MudTFootRow Checkable="true">
+            <MudTd colspan="5">Selected: @selectedItems.Count</MudTd>
+        </MudTFootRow>
+    </FooterContent>
+</MudTable>
+
+@code {
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private HashSet<AppInfo> selectedItems = new HashSet<AppInfo>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        WebSocketService.OnAppListReceived += apps => { AppState.UpdateAppList(apps); StateHasChanged(); };
+        WebSocketService.OnStatusReceived += status => { AppState.UpdateStatus(status); StateHasChanged(); };
+
+        WebSocketService.OnCommandResponseReceived += response =>
+        {
+            Snackbar.Add($"{response.Action} {response.AppName}: {response.Message}", response.Success ? Severity.Success : Severity.Error);
+            StateHasChanged();
+        };
+
+        WebSocketService.OnError += error => Snackbar.Add(error, Severity.Error);
+        AppState.OnChange += StateHasChanged;
+
+        await WebSocketService.ConnectAsync("ws://localhost:3000");
+    }
+
+    private async Task SendCommand(string action, string appName)
+    {
+        await WebSocketService.SendAsync(new { type = "command", action, appName });
+    }
+
+    public void Dispose()
+    {
+        AppState.OnChange -= StateHasChanged;
+    }
+
+    // protected override async Task OnAfterRenderAsync(bool firstRender)
+    // {
+    // }
+}
