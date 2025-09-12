@@ -80,22 +80,12 @@
     private int _activeTabIndex;
     private int _lastTabIndex;
 
-    private IEnumerable<LogMessage> FilteredLogs (string appName)
-    {
-        var logs = AppState.GetLogs(appName);
-        if (string.IsNullOrEmpty(SearchQuery))
-            return logs;
-
-        return logs.Where(l => l.Data.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase));
-    }
-
     protected override async Task OnInitializedAsync()
     {
         WebSocketService.OnAppListReceived += apps => { AppState.UpdateAppList(apps); StateHasChanged(); };
         WebSocketService.OnLogReceived += async log =>
         {
-            //AppState.AddLog(log);
-
+            AppState.AddLog(log);
             await JS.InvokeVoidAsync("logViewer.appendLog", log.AppName, log.Data);
 
             if (_autoScroll)
@@ -138,7 +128,6 @@
             {
                 if (currentApp != null)
                 {
-                    //var logs = FilteredLogs(currentApp.Name).ToList();
                     await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, SearchQuery);
                 }
             }
@@ -159,13 +148,12 @@
 
         try
         {
-            await Task.Run( async () => 
+            await Task.Run(async () => 
             {
                 var currentApp = AppState.Apps.ElementAtOrDefault(_activeTabIndex);
                 if (currentApp is null)
                     return;
 
-                //var logs = FilteredLogs(currentApp.Name).ToList();
                 await JS.InvokeVoidAsync("logViewer.resetLogs", currentApp.Name, query);
 
                 if (_autoScroll)
